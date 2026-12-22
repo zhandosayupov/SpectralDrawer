@@ -1,0 +1,6 @@
+build*/
+embedding.txt
+graph.txt
+*.png
+__pycache__/
+!docs/*.png
