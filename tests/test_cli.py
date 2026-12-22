@@ -41,6 +41,22 @@ def main():
         (tmp / "bad.txt").write_text("0 1\noops\n")
         assert "line 2" in run(tmp / "bad.txt", "-o", out, expect=1).stderr
 
+        svg, part = tmp / "graph.svg", tmp / "part.txt"
+        cube = tmp / "cube.txt"
+        run(graph, "-o", cube, "--dim", 3, "--svg", svg, "--partition", part)
+        assert all(len(line.split()) == 3 for line in cube.read_text().splitlines())
+        sides = part.read_text().split()
+        assert len(sides) == 300 and set(sides) == {"0", "1"}
+        assert svg.read_text().count("<circle ") == 300
+        run(graph, "-o", out, "--dim", 4, expect=1)
+
+        mtx = tmp / "graph.mtx"
+        mtx.write_text("%%MatrixMarket matrix coordinate pattern symmetric\n300 300 600\n"
+                       + "".join(f"{v + 1} {u + 1}\n" for u, v in edges))
+        run(mtx, "-o", tmp / "mtx.txt", "--device", "cpu")
+        run(graph, "-o", out, "--device", "cpu")  # `out` was overwritten by the unconverged run
+        assert (tmp / "mtx.txt").read_text() == (tmp / "embedding.txt").read_text()
+
         try:
             import numpy as np
         except ImportError:
@@ -57,6 +73,10 @@ def main():
             png = tmp / "graph.png"
             subprocess.run([sys.executable, SCRIPTS / "draw.py", graph, out, "-o", png], check=True)
             assert png.stat().st_size > 1000
+            for source, embedding in ((mtx, out), (graph, cube)):
+                png.unlink()
+                subprocess.run([sys.executable, SCRIPTS / "draw.py", source, embedding, "-o", png], check=True)
+                assert png.stat().st_size > 1000
     print("OK")
 
 

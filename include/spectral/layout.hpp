@@ -15,12 +15,14 @@ enum class Laplacian {
 
 struct LayoutOptions {
     Laplacian laplacian = Laplacian::normalized;
+    int dimensions = 2;  // 2 or 3
     SolverOptions solver;
 };
 
 struct Layout {
     std::vector<double> x, y;
-    // lambda_2 and lambda_3 of the largest component (fewer if it has under 3 vertices).
+    std::vector<double> z;  // empty for a 2D layout
+    // lambda_2, lambda_3 (and lambda_4 in 3D) of the largest component, fewer if it is too small.
     std::vector<double> eigenvalues;
     int components = 0;
     int matvecs = 0;

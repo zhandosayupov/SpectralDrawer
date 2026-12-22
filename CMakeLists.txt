@@ -12,7 +12,8 @@ option(SPECTRAL_CUDA "Build the CUDA backend (needs the CUDA toolkit)" OFF)
 option(SPECTRAL_NATIVE "Optimise for the build machine's CPU (-march=native)" OFF)
 
 add_library(spectral
-  src/graph.cpp src/backend.cpp src/backend_cpu.cpp src/eigen.cpp src/layout.cpp)
+  src/graph.cpp src/backend.cpp src/backend_cpu.cpp src/eigen.cpp src/layout.cpp
+  src/partition.cpp src/svg.cpp)
 target_include_directories(spectral PUBLIC include)
 if(NOT MSVC)
   target_compile_options(spectral PRIVATE -Wall -Wextra)

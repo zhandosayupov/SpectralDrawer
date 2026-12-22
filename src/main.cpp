@@ -8,12 +8,17 @@
 #include <string>
 
 #include "spectral/layout.hpp"
+#include "spectral/partition.hpp"
+#include "spectral/svg.hpp"
 
 namespace {
 
 constexpr const char* kUsage =
     "usage: spectral_draw [graph.txt] [options]\n"
     "  -o, --output FILE          coordinates, one \"x y\" line per vertex (embedding.txt)\n"
+    "  --dim 2|3                  number of coordinates (2)\n"
+    "  --svg FILE                 also draw the graph as SVG\n"
+    "  --partition FILE           split in two by a spectral sweep cut, one 0/1 line per vertex\n"
     "  --device auto|cpu|cuda     where to run the eigensolver (auto)\n"
     "  --laplacian normalized|unnormalized   (normalized)\n"
     "  --tol X                    relative residual tolerance (1e-8)\n"
@@ -30,12 +35,22 @@ T parse(const std::string& name, const std::string& text) {
     return value;
 }
 
+template <class Body>
+void write_file(const std::string& path, Body body) {
+    std::ofstream out(path);
+    if (!out) throw std::runtime_error("cannot write " + path);
+    body(out);
+    out.close();
+    if (!out) throw std::runtime_error("error while writing " + path);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     using namespace spectral;
     try {
         std::string input = "graph.txt", output = "embedding.txt", device = "auto";
+        std::string svg, partition;
         LayoutOptions options;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
@@ -51,6 +66,9 @@ int main(int argc, char** argv) {
             const std::string value = argv[++i];
             if (arg == "-o" || arg == "--output") output = value;
             else if (arg == "--device") device = value;
+            else if (arg == "--dim") options.dimensions = parse<int>(arg, value);
+            else if (arg == "--svg") svg = value;
+            else if (arg == "--partition") partition = value;
             else if (arg == "--tol") options.solver.tolerance = parse<double>(arg, value);
             else if (arg == "--subspace") options.solver.subspace = parse<int>(arg, value);
             else if (arg == "--max-matvecs") options.solver.max_matvecs = parse<int>(arg, value);
@@ -68,12 +86,26 @@ int main(int argc, char** argv) {
         const Layout layout = spectral_layout(graph, options);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
-        std::ofstream out(output);
-        if (!out) throw std::runtime_error("cannot write " + output);
-        out.precision(12);
-        for (int i = 0; i < graph.n; ++i) out << layout.x[i] << ' ' << layout.y[i] << '\n';
-        out.close();
-        if (!out) throw std::runtime_error("error while writing " + output);
+        write_file(output, [&](std::ostream& out) {
+            out.precision(12);
+            for (int i = 0; i < graph.n; ++i) {
+                out << layout.x[i] << ' ' << layout.y[i];
+                if (!layout.z.empty()) out << ' ' << layout.z[i];
+                out << '\n';
+            }
+        });
+
+        // The x axis is the Fiedler vector (shifted and scaled per component), so it orders the sweep.
+        Bisection cut;
+        if (!partition.empty()) {
+            cut = sweep_cut(graph, layout.x);
+            write_file(partition, [&](std::ostream& out) {
+                for (int side : cut.side) out << side << '\n';
+            });
+            std::cerr << "partition: " << cut.cut_edges << " edges cut, conductance " << cut.conductance << '\n';
+        }
+        if (!svg.empty())
+            write_file(svg, [&](std::ostream& out) { write_svg(out, graph, layout, cut.side); });
 
         std::cerr << graph.n << " vertices, " << graph.edge_count() << " edges, " << layout.components
                   << " component(s), " << (options.solver.device == Device::cuda ? "cuda" : "cpu") << ", "
