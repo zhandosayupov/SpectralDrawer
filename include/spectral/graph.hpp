@@ -26,6 +26,8 @@ Graph build_graph(int n, const std::vector<Edge>& edges);
 
 // Reads "u v" lines. Blank lines and lines starting with '#' or '%' are skipped,
 // extra columns (e.g. weights) are ignored. The vertex count is max id + 1.
+// Input starting with "%%MatrixMarket" is read as a square coordinate matrix instead:
+// ids are 1-based, the size line gives the vertex count, values are ignored.
 // Throws std::runtime_error on malformed input.
 Graph read_graph(std::istream& in);
 Graph read_graph_file(const std::string& path);

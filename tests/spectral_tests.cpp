@@ -3,6 +3,8 @@
 #include <sstream>
 
 #include "spectral/layout.hpp"
+#include "spectral/partition.hpp"
+#include "spectral/svg.hpp"
 #include "test_util.hpp"
 
 using namespace spectral;
@@ -239,6 +241,90 @@ void test_solver_options() {
     CHECK_THROWS(largest_eigenpairs(one, 1.0, 2, {}, SolverOptions{}));
 }
 
+void test_matrix_market() {
+    const std::string header = "%%MatrixMarket matrix coordinate real symmetric\n% comment\n";
+    // 1-based, diagonal dropped, vertex 4 isolated but kept.
+    const Graph g = parse(header + "4 4 3\n1 1 5.0\n2 1 -1\n3 2 -1\n");
+    CHECK(g.n == 4 && g.edge_count() == 2 && g.degree(3) == 0 && g.degree(1) == 2);
+    CHECK_THROWS(parse(header));
+    CHECK_THROWS(parse(header + "4 5 0\n"));
+    CHECK_THROWS(parse(header + "4 4 2\n2 1\n"));
+    CHECK_THROWS(parse(header + "4 4 1\n0 1\n"));
+    CHECK_THROWS(parse(header + "4 4 1\n5 1\n"));
+    CHECK_THROWS(parse("%%MatrixMarket matrix array real general\n2 2\n"));
+}
+
+void test_three_dimensions() {
+    LayoutOptions options;
+    options.dimensions = 3;
+    options.laplacian = Laplacian::unnormalized;
+    const Graph g = path_graph(60);
+    const Layout layout = spectral_layout(g, options);
+    CHECK(layout.converged && layout.z.size() == 60 && layout.eigenvalues.size() == 3);
+    if (layout.eigenvalues.size() == 3) {
+        CHECK_NEAR(layout.eigenvalues[2], 2 - 2 * std::cos(3 * kPi / 60), 1e-6);
+        CHECK(residual(g, layout.z, layout.eigenvalues[2], options.laplacian) < 1e-5);
+    }
+    const Layout split = spectral_layout(build_graph(5, {{0, 1}}), options);
+    CHECK(split.z.size() == 5);
+    CHECK(spectral_layout(path_graph(4)).z.empty());
+    options.dimensions = 4;
+    CHECK_THROWS(spectral_layout(g, options));
+}
+
+void test_sweep_cut() {
+    // Two cliques joined by one edge must be separated exactly there.
+    std::vector<Edge> edges{{0, 8}};
+    for (int base : {0, 8})
+        for (int i = 0; i < 8; ++i)
+            for (int j = i + 1; j < 8; ++j) edges.emplace_back(base + i, base + j);
+    const Graph barbell = build_graph(16, edges);
+    const Bisection cut = sweep_cut(barbell, spectral_layout(barbell).x);
+    CHECK(cut.cut_edges == 1);
+    CHECK_NEAR(cut.conductance, 1.0 / 57, 1e-12);
+    for (int i = 0; i < 16; ++i) CHECK(cut.side[i] == cut.side[i < 8 ? 0 : 8]);
+    CHECK(cut.side[0] != cut.side[8]);
+
+    // Cheeger's inequality bounds the sweep cut of the normalised Fiedler vector.
+    for (const Graph& g : {grid_graph(20, 9), path_graph(31), cycle_graph(40)}) {
+        const Layout layout = spectral_layout(g);
+        const Bisection b = sweep_cut(g, layout.x);
+        CHECK(b.conductance >= layout.eigenvalues[0] / 2 - 1e-9);
+        CHECK(b.conductance <= std::sqrt(2 * layout.eigenvalues[0]) + 1e-9);
+    }
+
+    // Components are cut separately; isolated vertices stay on side 0.
+    const Graph two = build_graph(9, {{0, 1}, {1, 2}, {2, 3}, {4, 5}, {5, 6}, {6, 7}});
+    const Bisection both = sweep_cut(two, spectral_layout(two).x);
+    CHECK(both.cut_edges == 2 && both.side[8] == 0);
+    CHECK_THROWS(sweep_cut(two, std::vector<double>(3)));
+}
+
+int occurrences(const std::string& text, const std::string& what) {
+    int count = 0;
+    for (auto at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++count;
+    return count;
+}
+
+void test_svg() {
+    LayoutOptions options;
+    for (int dims : {2, 3}) {
+        options.dimensions = dims;
+        const Graph g = grid_graph(5, 4);
+        std::ostringstream out;
+        write_svg(out, g, spectral_layout(g, options), {});
+        const std::string svg = out.str();
+        CHECK(svg.rfind("<svg", 0) == 0 && svg.find("</svg>") != std::string::npos);
+        CHECK(occurrences(svg, "<line ") == 31 && occurrences(svg, "<circle ") == 20);
+        CHECK(svg.find("nan") == std::string::npos);
+    }
+    std::ostringstream colored, empty;
+    write_svg(colored, path_graph(2), spectral_layout(path_graph(2)), {0, 1});
+    CHECK(occurrences(colored.str(), "#d62728") == 1 && occurrences(colored.str(), "#2ca02c") == 1);
+    write_svg(empty, Graph{}, Layout{}, {});
+    CHECK(empty.str().find("</svg>") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -251,6 +337,10 @@ int main() {
     test_layout_shapes();
     test_disconnected();
     test_solver_options();
+    test_matrix_market();
+    test_three_dimensions();
+    test_sweep_cut();
+    test_svg();
     std::cout << (g_failures ? "FAILED" : "OK") << " (" << g_failures << " failures)\n";
     return g_failures ? 1 : 0;
 }

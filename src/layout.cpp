@@ -2,12 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 namespace spectral {
 namespace {
 
 struct Component {
-    std::vector<double> axis[2];
+    std::vector<double> axis[3];
     std::vector<double> eigenvalues;
     bool converged = true;
     int matvecs = 0;
@@ -31,8 +32,7 @@ void normalize(std::vector<double>& u) {
 Component draw_component(const Graph& g, const LayoutOptions& options) {
     const int n = g.n;
     Component out;
-    out.axis[0].assign(n, 0.0);
-    out.axis[1].assign(n, 0.0);
+    for (auto& axis : out.axis) axis.assign(n, 0.0);
     if (n < 2) return out;
 
     const bool normalized = options.laplacian == Laplacian::normalized;
@@ -68,7 +68,7 @@ Component draw_component(const Graph& g, const LayoutOptions& options) {
     std::vector<double> trivial = normalized ? root_degree : std::vector<double>(n, 1.0);
     normalize(trivial);
 
-    const int count = std::min(2, n - 1);
+    const int count = std::min(options.dimensions, n - 1);
     EigenPairs pairs = largest_eigenpairs(m, shift, count, {trivial}, options.solver);
     out.converged = pairs.converged;
     out.matvecs = pairs.matvecs;
@@ -85,9 +85,14 @@ Component draw_component(const Graph& g, const LayoutOptions& options) {
 }  // namespace
 
 Layout spectral_layout(const Graph& g, const LayoutOptions& options) {
+    const int dims = options.dimensions;
+    if (dims != 2 && dims != 3) throw std::invalid_argument("dimensions must be 2 or 3");
+
     Layout layout;
+    std::vector<double>* coords[3] = {&layout.x, &layout.y, &layout.z};
     layout.x.assign(g.n, 0.0);
     layout.y.assign(g.n, 0.0);
+    if (dims == 3) layout.z.assign(g.n, 0.0);
 
     const auto components = connected_components(g);
     layout.components = static_cast<int>(components.size());
@@ -105,8 +110,7 @@ Layout spectral_layout(const Graph& g, const LayoutOptions& options) {
         if (c == 0) layout.eigenvalues = part.eigenvalues;
 
         if (single) {
-            layout.x = std::move(part.axis[0]);
-            layout.y = std::move(part.axis[1]);
+            for (int d = 0; d < dims; ++d) *coords[d] = std::move(part.axis[d]);
             break;
         }
 
@@ -116,16 +120,17 @@ Layout spectral_layout(const Graph& g, const LayoutOptions& options) {
             top += row_height + 1.0;
             row_height = 0.0;
         }
-        double low[2], span = 0.0;
-        for (int d = 0; d < 2; ++d) {
+        double low[3], span = 0.0;
+        for (int d = 0; d < dims; ++d) {
             const auto [mn, mx] = std::minmax_element(part.axis[d].begin(), part.axis[d].end());
             low[d] = *mn;
             span = std::max(span, *mx - *mn);
         }
         const double factor = span > 0.0 ? side / span : 0.0;
         for (std::size_t i = 0; i < vertices.size(); ++i) {
-            layout.x[vertices[i]] = left + (part.axis[0][i] - low[0]) * factor;
-            layout.y[vertices[i]] = top + (part.axis[1][i] - low[1]) * factor;
+            const double offset[3] = {left, top, 0.0};
+            for (int d = 0; d < dims; ++d)
+                (*coords[d])[vertices[i]] = offset[d] + (part.axis[d][i] - low[d]) * factor;
         }
         left += side + 1.0;
         row_height = std::max(row_height, side);

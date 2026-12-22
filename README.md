@@ -13,6 +13,9 @@ Draws graphs using the eigenvectors of their Laplacian: vertex `v` is placed at
 - Restarted Lanczos solver that handles repeated eigenvalues
 - Multithreaded CPU backend (OpenMP) and an optional CUDA backend (cuSPARSE, cuBLAS)
 - Disconnected graphs are drawn component by component
+- 2D or 3D coordinates, built-in SVG export
+- Spectral bisection (sweep cut) to split a graph into two weakly connected halves
+- Reads edge lists and Matrix Market files
 - Unit, CPU/GPU parity and end-to-end tests
 
 ## Quick start
@@ -25,6 +28,18 @@ python3 scripts/draw.py graph.txt embedding.txt -o graph.png   # needs numpy, ma
 ```
 
 Needs CMake 3.18+ and a C++17 compiler.
+
+### More options
+
+```sh
+build/spectral_draw graph.mtx --dim 3                        # Matrix Market input, x y z output
+build/spectral_draw graph.txt --svg graph.svg                # picture without Python
+build/spectral_draw graph.txt --partition side.txt --svg graph.svg   # two halves, coloured
+```
+
+`--partition` orders each component along its Fiedler vector and takes the prefix with the lowest
+conductance. With the default normalised Laplacian, Cheeger's inequality bounds that conductance
+by `√(2·λ₂)`. It writes one `0` or `1` per vertex.
 
 ## Performance
 
@@ -53,6 +68,8 @@ matplotlib if installed.
 
 Input: one `u v` pair of non-negative ids per line; `#`/`%` comments are allowed, extra columns are
 ignored, self-loops and duplicate edges are dropped. Output line `i` holds the coordinates of vertex `i`.
+Files starting with `%%MatrixMarket` are read as square coordinate matrices: indices are 1-based, so
+row `k` is output line `k` counting from 1, and values are ignored.
 
 Exit code: 0 on success, 1 on bad input or arguments, 2 if the solver did not converge
 (coordinates are still written).
@@ -76,5 +93,6 @@ Exit code: 0 on success, 1 on bad input or arguments, 2 if the solver did not co
 | `src/eigen.cpp` | Lanczos and the small dense Jacobi solver |
 | `src/backend_cpu.cpp`, `src/backend_cuda.cpp` | the linear algebra behind `Backend` |
 | `src/layout.cpp` | operator construction and packing |
+| `src/partition.cpp`, `src/svg.cpp` | sweep cut, SVG output |
 
 GPU memory use peaks at roughly `8·n·(1.5·subspace + 4)` bytes for vectors plus the matrix.

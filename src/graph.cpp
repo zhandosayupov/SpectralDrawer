@@ -50,26 +50,61 @@ Graph read_graph(std::istream& in) {
     std::vector<Edge> edges;
     int max_id = -1;
     std::string line;
+    // Matrix Market state: size stays -1 until the size line has been read.
+    bool matrix_market = false;
+    int size = -1;
+    int entries = 0;
     for (std::size_t number = 1; std::getline(in, line); ++number) {
         const char* p = line.data();
         const char* end = p + line.size();
         auto skip_space = [&] { while (p != end && std::isspace(static_cast<unsigned char>(*p))) ++p; };
-        skip_space();
-        if (p == end || *p == '#' || *p == '%') continue;
-
-        int id[2];
-        for (int& value : id) {
+        auto fail = [&](const char* what) {
+            throw std::runtime_error("line " + std::to_string(number) + ": " + what);
+        };
+        auto read_int = [&](const char* what) {
             skip_space();
+            int value = 0;
             auto [next, error] = std::from_chars(p, end, value);
             const bool separated = next == end || std::isspace(static_cast<unsigned char>(*next));
             if (error != std::errc{} || !separated || value < 0 || value == std::numeric_limits<int>::max())
-                throw std::runtime_error("line " + std::to_string(number) + ": expected two non-negative vertex ids");
+                fail(what);
             p = next;
+            return value;
+        };
+
+        if (number == 1 && line.rfind("%%MatrixMarket", 0) == 0) {
+            if (line.find("matrix coordinate") == std::string::npos) fail("only coordinate matrices are supported");
+            matrix_market = true;
+            continue;
+        }
+        skip_space();
+        if (p == end || *p == '#' || *p == '%') continue;
+
+        if (matrix_market && size < 0) {
+            const char* what = "expected \"rows columns entries\"";
+            size = read_int(what);
+            if (read_int(what) != size) fail("the matrix must be square");
+            entries = read_int(what);
+            continue;
+        }
+
+        int id[2];
+        for (int& value : id) value = read_int("expected two non-negative vertex ids");
+        if (matrix_market) {
+            for (int& value : id) {
+                if (value < 1 || value > size) fail("index outside the matrix");
+                --value;
+            }
         }
         max_id = std::max({max_id, id[0], id[1]});
         edges.emplace_back(id[0], id[1]);
     }
     if (in.bad()) throw std::runtime_error("read error");
+    if (matrix_market) {
+        if (size < 0 || edges.size() != static_cast<std::size_t>(entries))
+            throw std::runtime_error("truncated or inconsistent Matrix Market file");
+        return build_graph(size, edges);
+    }
     return build_graph(max_id + 1, edges);
 }
 
