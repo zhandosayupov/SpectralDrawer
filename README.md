@@ -1,7 +1,41 @@
 # SpectralDrawer
 
-Spectral graph drawing: vertex coordinates are the 2nd and 3rd eigenvectors of the graph Laplacian.
-C++17 with no third-party dependencies; OpenMP on CPU, optional CUDA (cuSPARSE + cuBLAS) on GPU.
+Draws graphs using the eigenvectors of their Laplacian: vertex `v` is placed at
+(`u₂[v]`, `u₃[v]`), where `u₂` and `u₃` belong to the two smallest non-zero eigenvalues.
+
+<img src="docs/grid.png" alt="Spectral drawing of a 30 by 30 grid graph" width="400">
+
+*A 30×30 grid, drawn from its edge list alone.*
+
+## Features
+
+- C++17 library and command-line tool with no third-party C++ dependencies
+- Restarted Lanczos solver that handles repeated eigenvalues
+- Multithreaded CPU backend (OpenMP) and an optional CUDA backend (cuSPARSE, cuBLAS)
+- Disconnected graphs are drawn component by component
+- Unit, CPU/GPU parity and end-to-end tests
+
+## Quick start
+
+```sh
+cmake -S . -B build && cmake --build build -j
+python3 scripts/generate.py 10000 4 --seed 1
+build/spectral_draw graph.txt -o embedding.txt
+python3 scripts/draw.py graph.txt embedding.txt -o graph.png   # needs numpy, matplotlib
+```
+
+Needs CMake 3.18+ and a C++17 compiler.
+
+## Performance
+
+CPU only, 4 cores, default settings:
+
+| Graph | Vertices | Edges | Solve time, 1 thread | Solve time, 4 threads |
+| --- | --- | --- | --- | --- |
+| 300×300 grid | 90,000 | 179,400 | 19.4 s | 5.3 s |
+| random | 100,000 | 400,000 | 3.2 s | 0.9 s |
+
+The CUDA backend has not been benchmarked or run on a GPU yet.
 
 ## Build and test
 
@@ -15,13 +49,7 @@ Options: `-DSPECTRAL_CUDA=ON` (built against CUDA toolkit 12.0; not yet run on a
 The `cuda_parity` test is reported as skipped without a GPU. The end-to-end test uses numpy and
 matplotlib if installed.
 
-## Use
-
-```sh
-python3 scripts/generate.py 10000 4 --seed 1          # writes graph.txt
-build/spectral_draw graph.txt -o embedding.txt        # --help lists the options
-python3 scripts/draw.py graph.txt embedding.txt -o graph.png
-```
+## Input and output
 
 Input: one `u v` pair of non-negative ids per line; `#`/`%` comments are allowed, extra columns are
 ignored, self-loops and duplicate edges are dropped. Output line `i` holds the coordinates of vertex `i`.
